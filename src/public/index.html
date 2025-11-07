@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel - Dynamic Forms</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Inter", sans-serif; background: #f3f4f6; color: #222; margin: 0; padding: 0; }
+    header { background: #2563eb; color: white; padding: 20px; text-align: center; font-size: 1.5rem; font-weight: 600; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    main { max-width: 1100px; margin: 40px auto; background: white; border-radius: 10px; padding: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+    section { margin-bottom: 40px; }
+    h2 { font-size: 1.2rem; color: #1e40af; margin-bottom: 15px; border-left: 4px solid #3b82f6; padding-left: 10px; }
+    label { display: block; margin-top: 10px; font-weight: 600; color: #111827; }
+    input, select, textarea { display: block; width: 100%; margin-top: 5px; padding: 10px; border-radius: 6px; border: 1px solid #d1d5db; font-size: 0.95rem; background: #f9fafb; transition: border 0.2s ease; }
+    input:focus, select:focus, textarea:focus { border-color: #2563eb; outline: none; background: white; }
+    button { background: #2563eb; color: white; border: none; padding: 10px 18px; border-radius: 6px; margin-top: 15px; cursor: pointer; font-size: 0.95rem; font-weight: 600; transition: background 0.2s ease; }
+    button:hover { background: #1e3a8a; }
+    .danger { background: #ef4444; }
+    .danger:hover { background: #b91c1c; }
+    .form-block { border: 1px solid #e5e7eb; padding: 15px; margin-top: 20px; border-radius: 8px; background: #f9fafb; }
+    .field-block { margin-top: 15px; border-top: 1px dashed #d1d5db; padding-top: 10px; }
+    .inline-edit { background: #e0f2fe; padding: 10px; border-radius: 8px; margin-top: 8px; }
+    .success { color: #16a34a; font-weight: 600; margin-top: 10px; }
+    .error { color: #dc2626; font-weight: 600; margin-top: 10px; }
+    #formRenderer { border-top: 2px solid #e5e7eb; padding-top: 30px; }
+    .field-container { margin-bottom: 12px; }
+    select#formSelect { max-width: 300px; }
+    .top-controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+    @media (max-width: 768px) { main { margin: 15px; padding: 20px; } header { font-size: 1.2rem; padding: 15px; } button { width: 100%; } .top-controls { flex-direction: column; } }
+    pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+<header>Admin Panel - Dynamic Forms</header>
+<main>
+  <!-- Top utility buttons -->
+  <div class="top-controls">
+    <button id="exportFormsBtn">📤 Export Forms (JSON)</button>
+    <label>📥 Import JSON: <input type="file" id="importFormsFile" accept=".json" /></label>
+    <button id="resetAllBtn" class="danger">🧹 Reset All Data</button>
+  </div>
+
+  <!-- Admin: Create Forms -->
+  <section>
+    <h2>Create Form</h2>
+    <label for="newFormTitle">Form Title *</label>
+    <input type="text" id="newFormTitle" placeholder="Enter form title..." />
+    <label for="newFormDesc">Form Description</label>
+    <input type="text" id="newFormDesc" placeholder="Enter description..." />
+    <button id="createFormBtn">Create Form</button>
+    <div id="formMessage"></div>
+  </section>
+
+  <!-- Admin: Manage Forms -->
+  <section>
+    <h2>Existing Forms (with Fields)</h2>
+    <div id="formsContainer"></div>
+  </section>
+
+  <!-- User: Render and Submit Forms -->
+  <section id="formRenderer">
+    <h2>Submit Form</h2>
+    <label for="formSelect">Select Form:</label>
+    <select id="formSelect"><option value="">-- Select a Form --</option></select>
+    <form id="dynamicForm">
+      <div id="fieldsContainer"></div>
+      <button type="submit">Submit Form</button>
+    </form>
+    <div id="responseMessage"></div>
+    <h3>Submissions</h3>
+    <div id="submissionsContainer"><em>No submissions yet.</em></div>
+  </section>
+</main>
+
+<script>
+const ADMIN_TOKEN = "supersecret123";
+const API_BASE = "http://localhost:5000/api";
+
+const formsContainer = document.getElementById("formsContainer");
+const formMessage = document.getElementById("formMessage");
+const formSelect = document.getElementById("formSelect");
+const dynamicForm = document.getElementById("dynamicForm");
+const fieldsContainer = document.getElementById("fieldsContainer");
+const responseMessage = document.getElementById("responseMessage");
+const submissionsContainer = document.getElementById("submissionsContainer");
+let currentFormId = null;
+
+// --- LOAD FORMS ---
+async function loadForms() {
+  formsContainer.innerHTML = "";
+  const res = await fetch(`${API_BASE}/forms`, { headers: { "x-admin-token": ADMIN_TOKEN } });
+  const data = await res.json();
+  if (data.success) {
+    data.forms.forEach(renderForm);
+    loadFormSelect();
+  }
+}
+
+// --- RENDER FORM BLOCK ---
+function renderForm(form) {
+  const div = document.createElement("div");
+  div.className = "form-block";
+  div.innerHTML = `
+    <strong>${form.title}</strong> (${form._id})<br>
+    <small>${form.description || ""}</small><br>
+    <button class="danger" id="delete-${form._id}">🗑 Delete Form</button>
+    <div class="field-block">
+      <h4>Fields</h4>
+      <div id="fields-${form._id}">Loading fields...</div>
+      <button id="addFieldBtn-${form._id}">➕ Add Field</button>
+    </div>
+  `;
+  formsContainer.appendChild(div);
+
+  const deleteBtn = document.getElementById(`delete-${form._id}`);
+  if (deleteBtn) deleteBtn.addEventListener("click", () => deleteForm(form._id, div));
+
+  const addFieldBtn = document.getElementById(`addFieldBtn-${form._id}`);
+  if (addFieldBtn) addFieldBtn.addEventListener("click", () => showAddFieldForm(form._id));
+
+  loadFields(form._id);
+}
+
+// --- LOAD FIELDS ---
+async function loadFields(formId) {
+  const res = await fetch(`${API_BASE}/fields/${formId}`, { headers: { "x-admin-token": ADMIN_TOKEN } });
+  const data = await res.json();
+  const container = document.getElementById(`fields-${formId}`);
+  container.innerHTML = "";
+  if (data.success && data.fields.length) {
+    data.fields.forEach(field => {
+      const fDiv = document.createElement("div");
+      fDiv.innerHTML = `
+        <strong>${field.label}</strong> (${field.type}) — <small>${field.name}</small>
+        <button class="danger" id="deleteField-${field._id}">🗑 Delete</button>
+        <button id="editField-${field._id}">✏️ Edit</button>
+        <div id="edit-${field._id}" class="inline-edit" style="display:none;">
+          <input type="text" id="edit-label-${field._id}" value="${field.label}">
+          <select id="edit-type-${field._id}">
+            <option value="text" ${field.type==="text"?"selected":""}>Text</option>
+            <option value="email" ${field.type==="email"?"selected":""}>Email</option>
+            <option value="number" ${field.type==="number"?"selected":""}>Number</option>
+            <option value="textarea" ${field.type==="textarea"?"selected":""}>Textarea</option>
+          </select>
+          <label><input type="checkbox" id="edit-req-${field._id}" ${field.required?"checked":""}> Required</label>
+          <button id="saveField-${field._id}">💾 Save</button>
+          <button id="cancelField-${field._id}">❌ Cancel</button>
+        </div>
+      `;
+      container.appendChild(fDiv);
+
+      const deleteBtn = document.getElementById(`deleteField-${field._id}`);
+      if (deleteBtn) deleteBtn.addEventListener("click", () => deleteField(field._id, formId));
+
+      const editBtn = document.getElementById(`editField-${field._id}`);
+      if (editBtn) editBtn.addEventListener("click", () => showEditField(field._id));
+
+      const cancelBtn = document.getElementById(`cancelField-${field._id}`);
+      if (cancelBtn) cancelBtn.addEventListener("click", () => cancelEdit(field._id));
+
+      const saveBtn = document.getElementById(`saveField-${field._id}`);
+      if (saveBtn) saveBtn.addEventListener("click", () => saveField(field._id, formId));
+    });
+  } else container.innerHTML = "<em>No fields yet.</em>";
+}
+
+// --- CREATE FORM ---
+document.getElementById("createFormBtn").addEventListener("click", async () => {
+  const title = document.getElementById("newFormTitle").value.trim();
+  const description = document.getElementById("newFormDesc").value.trim();
+  if (!title) return alert("Form title is required");
+
+  const res = await fetch(`${API_BASE}/forms`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-admin-token": ADMIN_TOKEN },
+    body: JSON.stringify({ title, description }),
+  });
+  const data = await res.json();
+  formMessage.className = data.success ? "success" : "error";
+  formMessage.textContent = data.success ? "✅ Form created successfully!" : data.message || "Error creating form";
+  if (data.success) loadForms();
+});
+
+// --- DELETE FORM ---
+async function deleteForm(formId, element) {
+  if (!confirm("Delete this form?")) return;
+  await fetch(`${API_BASE}/forms/${formId}`, { method: "DELETE", headers: { "x-admin-token": ADMIN_TOKEN } });
+  element.remove();
+  loadFormSelect();
+}
+
+// --- ADD FIELD ---
+function showAddFieldForm(formId) {
+  const container = document.getElementById(`fields-${formId}`);
+  const div = document.createElement("div");
+  div.className = "inline-edit";
+  div.innerHTML = `
+    <input type="text" id="label-${formId}" placeholder="Field Label">
+    <select id="type-${formId}">
+      <option value="text">Text</option>
+      <option value="textarea">Textarea</option>
+      <option value="number">Number</option>
+      <option value="email">Email</option>
+    </select>
+    <label><input type="checkbox" id="required-${formId}"> Required</label>
+    <button id="saveNewField-${formId}">💾 Save Field</button>
+  `;
+  container.appendChild(div);
+
+  const saveBtn = document.getElementById(`saveNewField-${formId}`);
+  if (saveBtn) saveBtn.addEventListener("click", () => addField(formId, div));
+}
+
+async function addField(formId, div) {
+  const label = document.getElementById(`label-${formId}`).value.trim();
+  const type = document.getElementById(`type-${formId}`).value;
+  const required = document.getElementById(`required-${formId}`).checked;
+  if (!label) return alert("Label required");
+
+  await fetch(`${API_BASE}/fields/${formId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-admin-token": ADMIN_TOKEN },
+    body: JSON.stringify({ label, type, required, name: label.toLowerCase().replace(/\s+/g, "_"), order: 1 }),
+  });
+  loadFields(formId);
+  div.remove();
+}
+
+// --- EDIT FIELD ---
+function showEditField(id) { document.getElementById(`edit-${id}`).style.display = "block"; }
+function cancelEdit(id) { document.getElementById(`edit-${id}`).style.display = "none"; }
+async function saveField(id, formId) {
+  const label = document.getElementById(`edit-label-${id}`).value;
+  const type = document.getElementById(`edit-type-${id}`).value;
+  const required = document.getElementById(`edit-req-${id}`).checked;
+  await fetch(`${API_BASE}/fields/${id}`, { method: "PUT", headers: { "Content-Type": "application/json", "x-admin-token": ADMIN_TOKEN }, body: JSON.stringify({ label, type, required }) });
+  loadFields(formId);
+}
+async function deleteField(fieldId, formId) { 
+  if(confirm("Delete this field?")) { 
+    await fetch(`${API_BASE}/fields/${fieldId}`, { method:"DELETE", headers:{ "x-admin-token": ADMIN_TOKEN } }); 
+    loadFields(formId); 
+  }
+}
+
+// --- USER FORM SUBMISSION ---
+formSelect.addEventListener("change", async () => {
+  currentFormId = formSelect.value;
+  fieldsContainer.innerHTML = "";
+  submissionsContainer.innerHTML = "<em>No submissions yet.</em>";
+  if(!currentFormId) { dynamicForm.style.display="none"; return; }
+
+  const res = await fetch(`${API_BASE}/fields/${currentFormId}`, { headers: { "x-admin-token": ADMIN_TOKEN } });
+  const data = await res.json();
+  if(data.success && data.fields.length) {
+    data.fields.forEach(field => {
+      const div = document.createElement("div");
+      div.className = "field-container";
+      const label = document.createElement("label"); label.textContent=field.label;
+      let input = field.type==="textarea"?document.createElement("textarea"):document.createElement("input");
+      if(field.type!=="textarea") input.type=field.type||"text";
+      input.name=field.name; input.required=field.required;
+      div.appendChild(label); div.appendChild(input); fieldsContainer.appendChild(div);
+    });
+    dynamicForm.style.display="block";
+  } else fieldsContainer.innerHTML="<em>No fields found.</em>";
+
+  loadSubmissions(currentFormId);
+});
+
+dynamicForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  if(!currentFormId) return alert("Please select a form first!");
+
+  const formData = {};
+  Array.from(dynamicForm.elements).forEach(el => { if(el.name) formData[el.name] = el.value; });
+
+  const res = await fetch(`${API_BASE}/submissions/${currentFormId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-admin-token": ADMIN_TOKEN },
+    body: JSON.stringify(formData)
+  });
+  const data = await res.json();
+  responseMessage.className = data.success ? "success" : "error";
+  responseMessage.textContent = data.success ? "✅ Form submitted successfully!" : "❌ " + (data.message || "Failed");
+
+  if(data.success) {
+    dynamicForm.reset();
+    await loadSubmissions(currentFormId);
+  }
+});
+
+// --- LOAD SUBMISSIONS ---
+async function loadSubmissions(formId) {
+  submissionsContainer.innerHTML = "<em>Loading...</em>";
+  const res = await fetch(`${API_BASE}/submissions/${formId}`, { headers: { "x-admin-token": ADMIN_TOKEN } });
+  const data = await res.json();
+
+  if(data.success && data.submissions.length) {
+    submissionsContainer.innerHTML = "";
+    data.submissions.forEach(sub => {
+      const div = document.createElement("div");
+      div.className = "field-container";
+      div.innerHTML = `
+        <pre>${JSON.stringify(sub.data, null, 2)}</pre>
+        <button class="danger" id="deleteSub-${sub._id}">🗑 Delete Submission</button>
+      `;
+      submissionsContainer.appendChild(div);
+
+      document.getElementById(`deleteSub-${sub._id}`).addEventListener("click", async () => {
+        if(!confirm("Delete this submission?")) return;
+        await fetch(`${API_BASE}/submissions/${sub._id}`, { method:"DELETE", headers:{ "x-admin-token": ADMIN_TOKEN } });
+        div.remove();
+      });
+    });
+  } else submissionsContainer.innerHTML = "<em>No submissions yet.</em>";
+}
+
+// --- FORM SELECT ---
+async function loadFormSelect() {
+  formSelect.innerHTML = `<option value="">-- Select a Form --</option>`;
+  const res = await fetch(`${API_BASE}/forms`, { headers: { "x-admin-token": ADMIN_TOKEN } });
+  const data = await res.json();
+  if(data.success) data.forms.forEach(f => { const opt = document.createElement("option"); opt.value=f._id; opt.textContent=f.title; formSelect.appendChild(opt); });
+}
+
+// --- INIT ---
+loadForms();
+</script>
+</body>
+</html>
